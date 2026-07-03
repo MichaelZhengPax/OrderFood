@@ -3,9 +3,13 @@ package com.orderfood.app.data.repository
 import com.orderfood.app.data.local.CartItemEntity
 import com.orderfood.app.data.local.OrderEntity
 import com.orderfood.app.data.local.OrderFoodDao
+import com.orderfood.app.data.local.UserEntity
+import com.orderfood.app.model.AuthResult
 import com.orderfood.app.model.CartLine
 import com.orderfood.app.model.FoodItem
 import com.orderfood.app.model.OrderSummary
+import com.orderfood.app.model.User
+import java.security.MessageDigest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -44,6 +48,28 @@ class OrderFoodRepository(
     }
 
     fun findFood(foodId: Long): FoodItem? = foods.firstOrNull { it.id == foodId }
+
+    suspend fun register(displayName: String, password: String): AuthResult {
+        val username = displayName.toUsername()
+        if (dao.findUserByUsername(username) != null) return AuthResult.DuplicateUser
+
+        val userId = dao.insertUser(
+            UserEntity(
+                username = username,
+                displayName = displayName.trim(),
+                passwordHash = password.sha256(),
+                createdAt = System.currentTimeMillis()
+            )
+        )
+
+        return AuthResult.Success(User(id = userId, username = username, displayName = displayName.trim()))
+    }
+
+    suspend fun signIn(displayName: String, password: String): AuthResult {
+        val user = dao.findUserByUsername(displayName.toUsername()) ?: return AuthResult.UserNotFound
+        if (user.passwordHash != password.sha256()) return AuthResult.InvalidPassword
+        return AuthResult.Success(user.toModel())
+    }
 
     suspend fun addToCart(food: FoodItem, currentQuantity: Int) {
         dao.upsertCartItem(
@@ -98,6 +124,19 @@ class OrderFoodRepository(
         )
         dao.clearCart()
     }
+}
+
+private fun UserEntity.toModel(): User = User(
+    id = id,
+    username = username,
+    displayName = displayName
+)
+
+private fun String.toUsername(): String = trim().lowercase()
+
+private fun String.sha256(): String {
+    val bytes = MessageDigest.getInstance("SHA-256").digest(toByteArray())
+    return bytes.joinToString("") { "%02x".format(it) }
 }
 
 private object SampleMenu {

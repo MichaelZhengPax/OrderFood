@@ -25,4 +25,10 @@ interface OrderFoodDao {
 
     @Insert
     suspend fun insertOrder(order: OrderEntity): Long
+
+    @Query("SELECT * FROM users WHERE username = :username LIMIT 1")
+    suspend fun findUserByUsername(username: String): UserEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertUser(user: UserEntity): Long
 }
