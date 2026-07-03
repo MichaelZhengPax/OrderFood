@@ -1,0 +1,28 @@
+package com.orderfood.app.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface OrderFoodDao {
+    @Query("SELECT * FROM cart_items ORDER BY name")
+    fun observeCart(): Flow<List<CartItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCartItem(item: CartItemEntity)
+
+    @Query("DELETE FROM cart_items WHERE foodId = :foodId")
+    suspend fun removeCartItem(foodId: Long)
+
+    @Query("DELETE FROM cart_items")
+    suspend fun clearCart()
+
+    @Query("SELECT * FROM orders ORDER BY createdAt DESC")
+    fun observeOrders(): Flow<List<OrderEntity>>
+
+    @Insert
+    suspend fun insertOrder(order: OrderEntity): Long
+}
