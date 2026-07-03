@@ -48,3 +48,15 @@ data class OrderLineEntity(
     val unitPrice: Double,
     val lineTotal: Double
 )
+
+@Entity(
+    tableName = "users",
+    indices = [Index(value = ["username"], unique = true)]
+)
+data class UserEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val username: String,
+    val displayName: String,
+    val passwordHash: String,
+    val createdAt: Long
+)

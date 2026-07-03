@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [CartItemEntity::class, OrderEntity::class, OrderLineEntity::class],
+    entities = [CartItemEntity::class, OrderEntity::class, OrderLineEntity::class, UserEntity::class],
     version = 2,
     exportSchema = false
 )
@@ -49,6 +49,18 @@ abstract class OrderFoodDatabase : RoomDatabase() {
                     """.trimIndent()
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_order_lines_orderId ON order_lines(orderId)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS users (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        username TEXT NOT NULL,
+                        displayName TEXT NOT NULL,
+                        passwordHash TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_users_username ON users(username)")
             }
         }
     }

@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.orderfood.app.data.repository.OrderFoodRepository
+import com.orderfood.app.model.AuthResult
 import com.orderfood.app.model.CartLine
 import com.orderfood.app.model.FoodItem
 import com.orderfood.app.model.OrderSummary
@@ -17,12 +18,18 @@ import kotlinx.coroutines.launch
 
 data class UserSession(
     val isLoggedIn: Boolean = false,
+    val userId: Long? = null,
     val name: String = ""
 )
 
 data class CheckoutUiState(
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null
+)
+
+data class AuthUiState(
+    val isLoading: Boolean = false,
+    val message: String? = null
 )
 
 class OrderFoodViewModel(
@@ -48,14 +55,30 @@ class OrderFoodViewModel(
     var checkoutUiState by mutableStateOf(CheckoutUiState())
         private set
 
+    var authUiState by mutableStateOf(AuthUiState())
+        private set
+
     fun findFood(foodId: Long): FoodItem? = repository.findFood(foodId)
 
-    fun signIn(name: String) {
-        session = UserSession(isLoggedIn = true, name = name.ifBlank { "Guest" })
+    fun register(name: String, password: String) {
+        authenticate {
+            repository.register(name, password)
+        }
+    }
+
+    fun signIn(name: String, password: String) {
+        authenticate {
+            repository.signIn(name, password)
+        }
     }
 
     fun signOut() {
         session = UserSession()
+        authUiState = AuthUiState(message = "Signed out")
+    }
+
+    fun clearAuthMessage() {
+        authUiState = authUiState.copy(message = null)
     }
 
     fun addToCart(food: FoodItem) {
@@ -112,6 +135,31 @@ class OrderFoodViewModel(
             phone.count { it.isDigit() } < 7 -> "Enter a valid phone number."
             address.length < 8 -> "Enter a complete delivery address."
             else -> null
+        }
+    }
+
+    private fun authenticate(action: suspend () -> AuthResult) {
+        viewModelScope.launch {
+            authUiState = AuthUiState(isLoading = true)
+            when (val result = action()) {
+                is AuthResult.Success -> {
+                    session = UserSession(
+                        isLoggedIn = true,
+                        userId = result.user.id,
+                        name = result.user.displayName
+                    )
+                    authUiState = AuthUiState(message = "Signed in as ${result.user.displayName}")
+                }
+                AuthResult.DuplicateUser -> {
+                    authUiState = AuthUiState(message = "That account already exists. Try signing in.")
+                }
+                AuthResult.InvalidPassword -> {
+                    authUiState = AuthUiState(message = "Password does not match this account.")
+                }
+                AuthResult.UserNotFound -> {
+                    authUiState = AuthUiState(message = "No account found. Create one first.")
+                }
+            }
         }
     }
 

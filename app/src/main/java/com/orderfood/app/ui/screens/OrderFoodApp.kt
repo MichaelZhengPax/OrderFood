@@ -161,7 +161,11 @@ fun OrderFoodApp(viewModel: OrderFoodViewModel = viewModel()) {
                 LoginScreen(
                     isLoggedIn = viewModel.session.isLoggedIn,
                     name = viewModel.session.name,
+                    message = viewModel.authUiState.message,
+                    isLoading = viewModel.authUiState.isLoading,
                     onSignIn = viewModel::signIn,
+                    onRegister = viewModel::register,
+                    onClearMessage = viewModel::clearAuthMessage,
                     onSignOut = viewModel::signOut
                 )
             }
@@ -537,12 +541,20 @@ private fun formatOrderStatus(status: String): String {
 private fun LoginScreen(
     isLoggedIn: Boolean,
     name: String,
-    onSignIn: (String) -> Unit,
+    message: String?,
+    isLoading: Boolean,
+    onSignIn: (String, String) -> Unit,
+    onRegister: (String, String) -> Unit,
+    onClearMessage: () -> Unit,
     onSignOut: () -> Unit
 ) {
     var inputName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var isRegisterMode by remember { mutableStateOf(false) }
+    val trimmedName = inputName.trim()
+    val nameError = trimmedName.isBlank()
+    val passwordError = password.length in 1..5
+    val canSubmit = trimmedName.isNotBlank() && password.length >= 6 && !isLoading
 
     Column(
         modifier = Modifier
@@ -553,22 +565,71 @@ private fun LoginScreen(
         Text(if (isLoggedIn) "Welcome, $name" else "Sign in", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         if (isLoggedIn) {
             Text("Local account session only. Backend auth can be connected later.")
+            message?.let {
+                Text(it, color = MaterialTheme.colorScheme.primary)
+            }
             OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
                 Text("Sign out")
             }
         } else {
-            OutlinedTextField(value = inputName, onValueChange = { inputName = it }, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Password") },
-                visualTransformation = PasswordVisualTransformation(),
+                value = inputName,
+                onValueChange = {
+                    inputName = it
+                    onClearMessage()
+                },
+                label = { Text("Name") },
+                isError = inputName.isNotEmpty() && nameError,
+                supportingText = {
+                    if (inputName.isNotEmpty() && nameError) Text("Name is required")
+                },
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            Button(onClick = { onSignIn(inputName) }, modifier = Modifier.fillMaxWidth(), enabled = inputName.isNotBlank()) {
-                Text(if (isRegisterMode) "Create account" else "Sign in")
+            OutlinedTextField(
+                value = password,
+                onValueChange = {
+                    password = it
+                    onClearMessage()
+                },
+                label = { Text("Password") },
+                visualTransformation = PasswordVisualTransformation(),
+                isError = passwordError,
+                supportingText = {
+                    if (passwordError) Text("Use at least 6 characters")
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            message?.let {
+                Text(it, color = MaterialTheme.colorScheme.error)
             }
-            FilledTonalButton(onClick = { isRegisterMode = !isRegisterMode }, modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = {
+                    if (isRegisterMode) {
+                        onRegister(trimmedName, password)
+                    } else {
+                        onSignIn(trimmedName, password)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = canSubmit
+            ) {
+                Text(
+                    when {
+                        isLoading -> "Please wait..."
+                        isRegisterMode -> "Create account"
+                        else -> "Sign in"
+                    }
+                )
+            }
+            FilledTonalButton(
+                onClick = {
+                    isRegisterMode = !isRegisterMode
+                    onClearMessage()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Text(if (isRegisterMode) "Use existing account" else "Create new account")
             }
         }
