@@ -3,8 +3,11 @@ package com.orderfood.app.data.repository
 import com.orderfood.app.data.local.CartItemEntity
 import com.orderfood.app.data.local.OrderEntity
 import com.orderfood.app.data.local.OrderFoodDao
+import com.orderfood.app.data.local.OrderLineEntity
 import com.orderfood.app.model.CartLine
 import com.orderfood.app.model.FoodItem
+import com.orderfood.app.model.OrderLine
+import com.orderfood.app.model.OrderStatus
 import com.orderfood.app.model.OrderSummary
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -30,14 +33,25 @@ class OrderFoodRepository(
     }
 
     val orders: Flow<List<OrderSummary>> = dao.observeOrders().map { items ->
-        items.map { entity ->
+        items.map { orderWithLines ->
+            val entity = orderWithLines.order
             OrderSummary(
                 id = entity.id,
                 customerName = entity.customerName,
                 address = entity.address,
                 phone = entity.phone,
                 itemSummary = entity.itemSummary,
+                lines = orderWithLines.lines.map { line ->
+                    OrderLine(
+                        foodId = line.foodId,
+                        name = line.name,
+                        quantity = line.quantity,
+                        unitPrice = line.unitPrice,
+                        lineTotal = line.lineTotal
+                    )
+                },
                 total = entity.total,
+                status = runCatching { OrderStatus.valueOf(entity.status) }.getOrDefault(OrderStatus.PLACED),
                 createdAt = entity.createdAt
             )
         }
@@ -86,15 +100,28 @@ class OrderFoodRepository(
 
         val total = cartLines.sumOf { it.lineTotal }
         val summary = cartLines.joinToString { "${it.food.name} x${it.quantity}" }
-        dao.insertOrder(
+        val orderId = dao.insertOrder(
             OrderEntity(
                 customerName = customerName,
                 address = address,
                 phone = phone,
                 itemSummary = summary,
                 total = total,
+                status = OrderStatus.PLACED.name,
                 createdAt = System.currentTimeMillis()
             )
+        )
+        dao.insertOrderLines(
+            cartLines.map { line ->
+                OrderLineEntity(
+                    orderId = orderId,
+                    foodId = line.food.id,
+                    name = line.food.name,
+                    quantity = line.quantity,
+                    unitPrice = line.food.price,
+                    lineTotal = line.lineTotal
+                )
+            }
         )
         dao.clearCart()
     }

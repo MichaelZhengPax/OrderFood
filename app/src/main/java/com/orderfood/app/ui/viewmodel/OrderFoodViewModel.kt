@@ -20,6 +20,11 @@ data class UserSession(
     val name: String = ""
 )
 
+data class CheckoutUiState(
+    val isSubmitting: Boolean = false,
+    val errorMessage: String? = null
+)
+
 class OrderFoodViewModel(
     private val repository: OrderFoodRepository
 ) : ViewModel() {
@@ -38,6 +43,9 @@ class OrderFoodViewModel(
     )
 
     var session by mutableStateOf(UserSession())
+        private set
+
+    var checkoutUiState by mutableStateOf(CheckoutUiState())
         private set
 
     fun findFood(foodId: Long): FoodItem? = repository.findFood(foodId)
@@ -64,9 +72,46 @@ class OrderFoodViewModel(
     }
 
     fun submitOrder(customerName: String, address: String, phone: String, onDone: () -> Unit) {
+        val trimmedName = customerName.trim()
+        val trimmedAddress = address.trim()
+        val trimmedPhone = phone.trim()
+        val currentCart = cart.value
+        val validationError = validateCheckout(trimmedName, trimmedAddress, trimmedPhone, currentCart)
+
+        if (validationError != null) {
+            checkoutUiState = CheckoutUiState(errorMessage = validationError)
+            return
+        }
+
+        checkoutUiState = CheckoutUiState(isSubmitting = true)
         viewModelScope.launch {
-            repository.submitOrder(customerName, address, phone, cart.value)
-            onDone()
+            runCatching {
+                repository.submitOrder(trimmedName, trimmedAddress, trimmedPhone, currentCart)
+            }.onSuccess {
+                checkoutUiState = CheckoutUiState()
+                onDone()
+            }.onFailure {
+                checkoutUiState = CheckoutUiState(errorMessage = "Could not place order. Please try again.")
+            }
+        }
+    }
+
+    fun clearCheckoutError() {
+        checkoutUiState = checkoutUiState.copy(errorMessage = null)
+    }
+
+    private fun validateCheckout(
+        customerName: String,
+        address: String,
+        phone: String,
+        currentCart: List<CartLine>
+    ): String? {
+        return when {
+            currentCart.isEmpty() -> "Your cart is empty."
+            customerName.isBlank() -> "Enter a delivery name."
+            phone.count { it.isDigit() } < 7 -> "Enter a valid phone number."
+            address.length < 8 -> "Enter a complete delivery address."
+            else -> null
         }
     }
 

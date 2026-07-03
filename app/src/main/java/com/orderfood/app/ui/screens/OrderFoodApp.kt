@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
@@ -19,11 +21,13 @@ import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +61,7 @@ import androidx.navigation.navArgument
 import com.orderfood.app.model.CartLine
 import com.orderfood.app.model.FoodItem
 import com.orderfood.app.model.OrderSummary
+import com.orderfood.app.ui.viewmodel.CheckoutUiState
 import com.orderfood.app.ui.viewmodel.OrderFoodViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -138,6 +143,8 @@ fun OrderFoodApp(viewModel: OrderFoodViewModel = viewModel()) {
                 CheckoutScreen(
                     cart = cart,
                     defaultName = viewModel.session.name,
+                    checkoutUiState = viewModel.checkoutUiState,
+                    onFieldChanged = viewModel::clearCheckoutError,
                     onSubmit = { name, address, phone ->
                         viewModel.submitOrder(name, address, phone) {
                             navController.navigate(Routes.ORDERS) {
@@ -221,6 +228,19 @@ private fun MenuScreen(
     onFoodClick: (FoodItem) -> Unit,
     onAdd: (FoodItem) -> Unit
 ) {
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("All") }
+    val categories = remember(foods) { listOf("All") + foods.map { it.category }.distinct().sorted() }
+    val filteredFoods = remember(foods, searchQuery, selectedCategory) {
+        foods.filter { food ->
+            val matchesCategory = selectedCategory == "All" || food.category == selectedCategory
+            val matchesSearch = searchQuery.isBlank() ||
+                food.name.contains(searchQuery, ignoreCase = true) ||
+                food.description.contains(searchQuery, ignoreCase = true)
+            matchesCategory && matchesSearch
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -229,11 +249,58 @@ private fun MenuScreen(
     ) {
         item {
             Text("Fresh menu", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Browse local sample data now. Replace it with your API later.")
-            Spacer(Modifier.height(8.dp))
+            Text("Find dishes by name, category, or flavor.")
         }
-        items(foods, key = { it.id }) { food ->
+        item {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Search menu") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+        }
+        item {
+            CategoryFilters(
+                categories = categories,
+                selectedCategory = selectedCategory,
+                onCategorySelected = { selectedCategory = it }
+            )
+        }
+        if (filteredFoods.isEmpty()) {
+            item {
+                Text(
+                    "No dishes match your filters.",
+                    modifier = Modifier.padding(vertical = 24.dp),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+        }
+        items(filteredFoods, key = { it.id }) { food ->
             FoodCard(food = food, onClick = { onFoodClick(food) }, onAdd = { onAdd(food) })
+        }
+    }
+}
+
+@Composable
+private fun CategoryFilters(
+    categories: List<String>,
+    selectedCategory: String,
+    onCategorySelected: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        categories.forEach { category ->
+            FilterChip(
+                selected = selectedCategory == category,
+                onClick = { onCategorySelected(category) },
+                label = { Text(category) }
+            )
         }
     }
 }
@@ -343,12 +410,18 @@ private fun CartLineCard(line: CartLine, onQuantityChange: (CartLine, Int) -> Un
 private fun CheckoutScreen(
     cart: List<CartLine>,
     defaultName: String,
+    checkoutUiState: CheckoutUiState,
+    onFieldChanged: () -> Unit,
     onSubmit: (String, String, String) -> Unit
 ) {
     var name by remember { mutableStateOf(defaultName.ifBlank { "Guest" }) }
     var address by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    val canSubmit = cart.isNotEmpty() && name.isNotBlank() && address.isNotBlank() && phone.isNotBlank()
+    val canSubmit = cart.isNotEmpty() &&
+        name.isNotBlank() &&
+        address.isNotBlank() &&
+        phone.isNotBlank() &&
+        !checkoutUiState.isSubmitting
 
     Column(
         modifier = Modifier
@@ -357,13 +430,46 @@ private fun CheckoutScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Confirm delivery", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+        Text("${cart.sumOf { it.quantity }} items ready for delivery")
+        OutlinedTextField(
+            value = name,
+            onValueChange = {
+                name = it
+                onFieldChanged()
+            },
+            label = { Text("Name") },
+            isError = checkoutUiState.errorMessage?.contains("name", ignoreCase = true) == true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = phone,
+            onValueChange = {
+                phone = it
+                onFieldChanged()
+            },
+            label = { Text("Phone") },
+            isError = checkoutUiState.errorMessage?.contains("phone", ignoreCase = true) == true,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        OutlinedTextField(
+            value = address,
+            onValueChange = {
+                address = it
+                onFieldChanged()
+            },
+            label = { Text("Address") },
+            isError = checkoutUiState.errorMessage?.contains("address", ignoreCase = true) == true,
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 3
+        )
+        checkoutUiState.errorMessage?.let { message ->
+            Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
         Spacer(Modifier.weight(1f))
         TotalBar(
             total = cart.sumOf { it.lineTotal },
-            action = "Place order",
+            action = if (checkoutUiState.isSubmitting) "Placing..." else "Place order",
             enabled = canSubmit,
             onAction = { onSubmit(name, address, phone) }
         )
@@ -397,8 +503,20 @@ private fun OrderCard(order: OrderSummary) {
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Order #${order.id}", fontWeight = FontWeight.Bold)
-            Text(order.itemSummary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Order #${order.id}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                AssistChip(onClick = {}, label = { Text(formatOrderStatus(order.status.name)) })
+            }
+            if (order.lines.isEmpty()) {
+                Text(order.itemSummary)
+            } else {
+                order.lines.forEach { line ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${line.quantity}x ${line.name}", modifier = Modifier.weight(1f))
+                        Text("$${"%.2f".format(line.lineTotal)}")
+                    }
+                }
+            }
             Text("${order.customerName} - ${order.phone}")
             Text(order.address)
             Row {
@@ -407,6 +525,12 @@ private fun OrderCard(order: OrderSummary) {
             }
         }
     }
+}
+
+private fun formatOrderStatus(status: String): String {
+    return status.lowercase()
+        .replace('_', ' ')
+        .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
 }
 
 @Composable
