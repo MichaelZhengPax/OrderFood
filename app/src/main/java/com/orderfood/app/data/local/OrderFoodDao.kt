@@ -1,10 +1,22 @@
 package com.orderfood.app.data.local
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Relation
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
+
+data class OrderWithLines(
+    @Embedded val order: OrderEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "orderId"
+    )
+    val lines: List<OrderLineEntity>
+)
 
 @Dao
 interface OrderFoodDao {
@@ -20,9 +32,13 @@ interface OrderFoodDao {
     @Query("DELETE FROM cart_items")
     suspend fun clearCart()
 
+    @Transaction
     @Query("SELECT * FROM orders ORDER BY createdAt DESC")
-    fun observeOrders(): Flow<List<OrderEntity>>
+    fun observeOrders(): Flow<List<OrderWithLines>>
 
     @Insert
     suspend fun insertOrder(order: OrderEntity): Long
+
+    @Insert
+    suspend fun insertOrderLines(lines: List<OrderLineEntity>)
 }
